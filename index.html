@@ -1,0 +1,599 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Pointage">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Pointage</title>
+<style>
+/* ===== Réglages du design — tout se change ici ===== */
+:root {
+  --papier: #ffffff;
+  --encre: #000000;
+  --gris: #6b6b6b;
+  --filet: #e2e2e2;
+  --voile: rgba(0, 0, 0, 0.45);
+  --police: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  --taille-bouton: 2.25rem;
+  --taille-etat: 1.0625rem;
+  --taille-date: 0.9375rem;
+  --marge: 24px;
+  --rayon-fenetre: 18px;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --papier: #000000;
+    --encre: #ffffff;
+    --gris: #9a9a9a;
+    --filet: #2a2a2a;
+    --voile: rgba(0, 0, 0, 0.6);
+  }
+}
+
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; }
+body {
+  background: var(--papier);
+  color: var(--encre);
+  font-family: var(--police);
+  -webkit-font-smoothing: antialiased;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
+[hidden] { display: none !important; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--encre); outline-offset: -6px; }
+
+/* ----- Écran principal : deux moitiés ----- */
+#app {
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr 1fr auto;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+#date {
+  font-size: var(--taille-date);
+  font-weight: 500;
+  color: var(--gris);
+  text-align: center;
+  padding: 14px var(--marge) 10px;
+}
+.moitie {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: var(--marge);
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+.moitie + .moitie { border-top: 1px solid var(--filet); }
+.moitie .libelle { font-size: var(--taille-bouton); font-weight: 600; letter-spacing: -0.01em; }
+.moitie .etat { font-size: var(--taille-etat); color: var(--gris); font-variant-numeric: tabular-nums; }
+.moitie[data-encours] { background: var(--encre); color: var(--papier); }
+.moitie[data-encours] + .moitie[data-encours] { border-top: 2px solid var(--papier); }
+.moitie[data-encours] .etat { color: inherit; opacity: 0.75; }
+.moitie:active { opacity: 0.85; }
+.moitie[aria-busy="true"] { opacity: 0.6; }
+#sync {
+  text-align: center;
+  font-size: 0.8125rem;
+  color: var(--gris);
+  padding: 8px 0 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ----- Fenêtre de confirmation ----- */
+#fenetre {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--voile);
+  padding: var(--marge);
+  z-index: 10;
+}
+.carte {
+  width: min(100%, 340px);
+  background: var(--papier);
+  color: var(--encre);
+  border-radius: var(--rayon-fenetre);
+  padding: 28px 22px 18px;
+  text-align: center;
+  animation: apparait 0.18s ease-out;
+}
+#f-coche { font-size: 2.5rem; line-height: 1; margin-bottom: 12px; }
+#f-titre { font-size: 1.25rem; font-weight: 600; }
+#f-detail { white-space: pre-line; line-height: 1.4; margin-top: 8px; font-size: var(--taille-etat); font-variant-numeric: tabular-nums; }
+#f-extra { margin-top: 6px; font-size: 0.9375rem; color: var(--gris); }
+.actions { display: flex; gap: 10px; margin-top: 24px; }
+.actions button {
+  flex: 1;
+  min-height: 50px;
+  border-radius: 12px;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+#f-annuler { border: 1px solid var(--filet); }
+#f-ok { background: var(--encre); color: var(--papier); }
+@keyframes apparait { from { transform: scale(0.96); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* ----- Réglage de l'adresse (une seule fois) ----- */
+#reglage {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+  padding: calc(env(safe-area-inset-top) + var(--marge)) var(--marge) calc(env(safe-area-inset-bottom) + var(--marge));
+  max-width: 480px;
+  margin: 0 auto;
+  -webkit-user-select: text;
+  user-select: text;
+}
+#reglage h1 { font-size: 1.75rem; font-weight: 600; letter-spacing: -0.01em; }
+#reglage p { color: var(--gris); line-height: 1.45; }
+#reglage input {
+  width: 100%;
+  font: inherit;
+  font-size: 1rem;
+  padding: 14px;
+  border: 1px solid var(--filet);
+  border-radius: 12px;
+  background: var(--papier);
+  color: var(--encre);
+}
+#r-enregistrer {
+  min-height: 52px;
+  border-radius: 12px;
+  background: var(--encre);
+  color: var(--papier);
+  font-weight: 600;
+}
+#r-erreur { color: var(--encre); font-weight: 500; }
+
+@media (prefers-reduced-motion: reduce) {
+  .moitie, .carte { transition: none; animation: none; }
+}
+
+</style>
+</head>
+<body>
+
+<main id="app" hidden>
+  <p id="date"></p>
+  <button class="moitie" id="b-pointage" type="button">
+    <span class="libelle">Pointage</span>
+    <span class="etat" id="e-pointage"></span>
+  </button>
+  <button class="moitie" id="b-dejeuner" type="button">
+    <span class="libelle">Déjeuner</span>
+    <span class="etat" id="e-dejeuner"></span>
+  </button>
+  <p id="sync" aria-live="polite"></p>
+</main>
+
+<section id="reglage" hidden>
+  <h1>Relier l'appli à ta feuille</h1>
+  <p>Colle l'adresse de ton script Google. Elle commence par https://script.google.com/</p>
+  <input id="r-adresse" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
+         placeholder="https://script.google.com/macros/s/…/exec">
+  <button id="r-enregistrer" type="button">Enregistrer</button>
+  <p id="r-erreur" role="alert"></p>
+</section>
+
+<div id="fenetre" hidden role="dialog" aria-modal="true" aria-labelledby="f-titre">
+  <div class="carte">
+    <p id="f-coche" aria-hidden="true">✓</p>
+    <h2 id="f-titre"></h2>
+    <p id="f-detail"></p>
+    <p id="f-extra"></p>
+    <div class="actions">
+      <button id="f-annuler" type="button">Annuler</button>
+      <button id="f-ok" type="button">OK</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// Heure de Paris, arrondi et calendrier — partagé par l'appli et le script Google.
+// Fonctions globales simples (pas de modules) pour fonctionner partout.
+
+var TZ_PARIS = 'Europe/Paris';
+var JOURS_FR = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
+var MOIS_FR = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août',
+  'septembre', 'octobre', 'novembre', 'décembre'];
+
+var _parisFmt = null;
+
+/** Date → {y, mo, d, h, mi, s, wd} à l'heure de Paris (wd : 1 = lundi … 7 = dimanche). */
+function parisParts(date) {
+  if (!_parisFmt) {
+    _parisFmt = new Intl.DateTimeFormat('en-GB', {
+      timeZone: TZ_PARIS, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit'
+    });
+  }
+  var p = {};
+  _parisFmt.formatToParts(date).forEach(function (x) { p[x.type] = x.value; });
+  var y = +p.year, mo = +p.month, d = +p.day;
+  return { y: y, mo: mo, d: d, h: +p.hour % 24, mi: +p.minute, s: +p.second, wd: _weekday(y, mo, d) };
+}
+
+function _pad(n) { return (n < 10 ? '0' : '') + n; }
+
+function _weekday(y, mo, d) {
+  var w = new Date(Date.UTC(y, mo - 1, d)).getUTCDay(); // 0 = dimanche
+  return w === 0 ? 7 : w;
+}
+
+function _keyParts(key) {
+  var a = key.split('-');
+  return { y: +a[0], mo: +a[1], d: +a[2] };
+}
+
+/** Date → 'YYYY-MM-DD' (jour de Paris). */
+function dayKey(date) {
+  var p = parisParts(date);
+  return p.y + '-' + _pad(p.mo) + '-' + _pad(p.d);
+}
+
+/** Arrondi toujours au-dessus aux 5 minutes ; renvoie des minutes depuis minuit (0…1440). */
+function roundUp5(h, mi) {
+  return Math.ceil((h * 60 + mi) / 5) * 5;
+}
+
+/** Minutes → 'HH:MM'. */
+function fmtHM(minutes) {
+  return _pad(Math.floor(minutes / 60)) + ':' + _pad(minutes % 60);
+}
+
+function addDays(key, n) {
+  var k = _keyParts(key);
+  var dt = new Date(Date.UTC(k.y, k.mo - 1, k.d + n));
+  return dt.getUTCFullYear() + '-' + _pad(dt.getUTCMonth() + 1) + '-' + _pad(dt.getUTCDate());
+}
+
+function weekMonday(key) {
+  var k = _keyParts(key);
+  return addDays(key, 1 - _weekday(k.y, k.mo, k.d));
+}
+
+function frDate(key) {
+  var k = _keyParts(key);
+  return _pad(k.d) + '/' + _pad(k.mo) + '/' + k.y;
+}
+
+function weekdayFr(key) {
+  var k = _keyParts(key);
+  return JOURS_FR[_weekday(k.y, k.mo, k.d) - 1];
+}
+
+function monthTabName(key) {
+  var k = _keyParts(key);
+  var m = MOIS_FR[k.mo - 1];
+  return m.charAt(0).toUpperCase() + m.slice(1) + ' ' + k.y;
+}
+
+function frLongDate(key) {
+  var k = _keyParts(key);
+  return weekdayFr(key).toLowerCase() + ' ' + k.d + ' ' + MOIS_FR[k.mo - 1];
+}
+
+// Logique pure de l'appli (sans écran) : quel pointage faire, état du jour, annulation, textes.
+
+var LIBELLES = {
+  prise: 'Prise de poste enregistrée',
+  fin: 'Fin de poste enregistrée',
+  pause_debut: 'Début de pause enregistré',
+  pause_fin: 'Fin de pause enregistrée'
+};
+
+/** Prochain pointage pour ce bouton aujourd'hui, ou null si le cycle est terminé. */
+function nextAction(day, button) {
+  if (button === 'pointage') return !day.prise ? 'prise' : !day.fin ? 'fin' : null;
+  return !day.pause_debut ? 'pause_debut' : !day.pause_fin ? 'pause_fin' : null;
+}
+
+/** Crée l'événement envoyé au script. `pos` = {lat, lng, acc} facultatif. */
+function makePunch(type, date, id, pos) {
+  var ev = { id: id, type: type, ts: date.toISOString() };
+  if (pos && typeof pos.lat === 'number' && typeof pos.lng === 'number') {
+    ev.lat = pos.lat; ev.lng = pos.lng; ev.acc = pos.acc;
+  }
+  return ev;
+}
+
+function _arrondiDe(ts) {
+  var p = parisParts(new Date(ts));
+  return roundUp5(p.h, p.mi);
+}
+
+function _copie(state) {
+  return JSON.parse(JSON.stringify(state));
+}
+
+function recordPunch(state, ev) {
+  var s = _copie(state);
+  var key = dayKey(new Date(ev.ts));
+  s.days[key] = s.days[key] || {};
+  s.days[key][ev.type] = { id: ev.id, ts: ev.ts, min: _arrondiDe(ev.ts) };
+  s.queue.push(ev);
+  return s;
+}
+
+/** Annule le pointage `id` : retiré du jour ; s'il n'était pas encore envoyé on l'oublie, sinon on envoie une annulation. */
+function undoPunch(state, id, newId, nowIso) {
+  var s = _copie(state);
+  Object.keys(s.days).forEach(function (key) {
+    Object.keys(s.days[key]).forEach(function (type) {
+      if (s.days[key][type].id === id) delete s.days[key][type];
+    });
+  });
+  var avant = s.queue.length;
+  s.queue = s.queue.filter(function (ev) { return ev.id !== id; });
+  if (s.queue.length === avant) s.queue.push({ id: newId, type: 'annule', ts: nowIso, target: id });
+  return s;
+}
+
+function statusLine(day, button) {
+  if (button === 'pointage') {
+    if (day.prise && day.fin) return 'Journée terminée · ' + fmtHM(day.prise.min) + ' – ' + fmtHM(day.fin.min);
+    if (day.prise) return 'Prise de poste · ' + fmtHM(day.prise.min);
+    if (day.fin) return 'Fin de poste · ' + fmtHM(day.fin.min);
+    return 'Pas encore pointé';
+  }
+  if (day.pause_debut && day.pause_fin) return 'Pause ' + fmtHM(day.pause_debut.min) + ' – ' + fmtHM(day.pause_fin.min);
+  if (day.pause_debut) return 'Pause depuis ' + fmtHM(day.pause_debut.min);
+  if (day.pause_fin) return 'Fin de pause · ' + fmtHM(day.pause_fin.min);
+  return 'Pas encore pris';
+}
+
+function confirmText(ev) {
+  var p = parisParts(new Date(ev.ts));
+  var key = dayKey(new Date(ev.ts));
+  return {
+    title: LIBELLES[ev.type],
+    detail: fmtHM(roundUp5(p.h, p.mi)) + ' · pointé à ' + fmtHM(p.h * 60 + p.mi) + ' · ' +
+      weekdayFr(key).toLowerCase() + ' ' + frDate(key)
+  };
+}
+
+// Écran de l'appli : boutons, confirmation, envoi au script Google, réglage de l'adresse.
+(function () {
+  var CLE_ETAT = 'pointage.state';
+  var CLE_URL = 'pointage.url';
+  var $ = function (id) { return document.getElementById(id); };
+
+  function lire(cle, defaut) {
+    try { var v = localStorage.getItem(cle); return v ? JSON.parse(v) : defaut; } catch (e) { return defaut; }
+  }
+  function ecrire(cle, valeur) {
+    try { localStorage.setItem(cle, JSON.stringify(valeur)); } catch (e) { /* stockage indisponible */ }
+  }
+
+  var etat = lire(CLE_ETAT, { days: {}, queue: [] });
+  var adresse = lire(CLE_URL, '');
+  var occupe = false;
+  var envoiEnCours = false;
+  var enVol = null; // id du pointage en cours d'envoi
+  var dernierPointage = null;
+
+  function sauver() { ecrire(CLE_ETAT, etat); }
+
+  function nouvelId() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  }
+
+  function aujourdHui() { return etat.days[dayKey(new Date())] || {}; }
+
+  // ----- Affichage -----
+
+  function afficher() {
+    var cle = dayKey(new Date());
+    var jour = etat.days[cle] || {};
+    var date = frLongDate(cle);
+    $('date').textContent = date.charAt(0).toUpperCase() + date.slice(1);
+
+    $('e-pointage').textContent = statusLine(jour, 'pointage');
+    $('e-dejeuner').textContent = statusLine(jour, 'dejeuner');
+    basculer($('b-pointage'), jour.prise && !jour.fin);
+    basculer($('b-dejeuner'), jour.pause_debut && !jour.pause_fin);
+
+    var attente = etat.queue.length;
+    $('sync').textContent = attente === 0 ? '● Tout est envoyé'
+      : '○ ' + attente + (attente > 1 ? ' pointages en attente de réseau' : ' pointage en attente de réseau');
+  }
+
+  function basculer(bouton, enCours) {
+    if (enCours) bouton.setAttribute('data-encours', ''); else bouton.removeAttribute('data-encours');
+  }
+
+  function ecran(nom) {
+    $('app').hidden = nom !== 'app';
+    $('reglage').hidden = nom !== 'reglage';
+    if (nom === 'reglage') { $('r-adresse').value = adresse; $('r-erreur').textContent = ''; }
+  }
+
+  // ----- Fenêtre -----
+
+  function ouvrirFenetre(titre, detail, extra, avecAnnuler) {
+    $('f-coche').hidden = !avecAnnuler;
+    $('f-titre').textContent = titre;
+    $('f-detail').textContent = detail || '';
+    $('f-extra').textContent = extra || '';
+    $('f-annuler').hidden = !avecAnnuler;
+    $('fenetre').hidden = false;
+    $('f-ok').focus();
+  }
+
+  function fermerFenetre() {
+    $('fenetre').hidden = true;
+    dernierPointage = null;
+  }
+
+  // ----- Position -----
+
+  function position() {
+    return new Promise(function (ok) {
+      if (!navigator.geolocation) return ok(null);
+      navigator.geolocation.getCurrentPosition(
+        function (p) { ok({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy) }); },
+        function () { ok(null); },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      );
+    });
+  }
+
+  // ----- Pointage -----
+
+  function appui(bouton) {
+    if (occupe) return;
+    var action = nextAction(aujourdHui(), bouton);
+    if (!action) {
+      ouvrirFenetre(bouton === 'pointage' ? 'Journée déjà terminée' : 'Pause déjà terminée',
+        'Rien n\'a été enregistré. Corrige dans le Sheet si besoin.', '', false);
+      return;
+    }
+    var moment = new Date(); // l'heure retenue est celle de l'appui
+    if (action !== 'pause_debut') return enregistrer(action, moment, null, '');
+
+    occupe = true;
+    var b = $('b-dejeuner');
+    b.setAttribute('aria-busy', 'true');
+    $('e-dejeuner').textContent = 'Localisation…';
+    position().then(function (pos) {
+      occupe = false;
+      b.removeAttribute('aria-busy');
+      enregistrer(action, moment, pos, pos ? 'Position enregistrée' : 'Position indisponible');
+    });
+  }
+
+  function enregistrer(action, moment, pos, extra) {
+    var ev = makePunch(action, moment, nouvelId(), pos);
+    etat = recordPunch(etat, ev);
+    sauver();
+    afficher();
+    dernierPointage = ev;
+    var t = confirmText(ev);
+    var coupe = t.detail.lastIndexOf(' · ');
+    ouvrirFenetre(t.title, t.detail.slice(0, coupe) + '\n' + t.detail.slice(coupe + 3), extra, true);
+    envoyer();
+  }
+
+  function annulerDernier() {
+    if (!dernierPointage) return fermerFenetre();
+    var id = dernierPointage.id;
+    var base = etat;
+    if (enVol === id) {
+      // Déjà parti vers le script : on ne peut pas le rattraper, on enverra une annulation.
+      base = JSON.parse(JSON.stringify(etat));
+      base.queue = base.queue.filter(function (x) { return x.id !== id; });
+    }
+    etat = undoPunch(base, id, nouvelId(), new Date().toISOString());
+    sauver();
+    fermerFenetre();
+    afficher();
+    envoyer();
+  }
+
+  // ----- Envoi au script Google -----
+
+  function envoyer() {
+    if (envoiEnCours || !adresse || etat.queue.length === 0) return;
+    envoiEnCours = true;
+    var ev = etat.queue[0];
+    enVol = ev.id;
+    fetch(adresse, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(ev),
+      redirect: 'follow'
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (rep) {
+        envoiEnCours = false;
+        enVol = null;
+        if (rep && (rep.ok === true || rep.fatal === true)) {
+          etat.queue = etat.queue.filter(function (x) { return x.id !== ev.id; });
+          sauver();
+          afficher();
+          envoyer();
+        } else {
+          afficher();
+        }
+      })
+      .catch(function () { envoiEnCours = false; enVol = null; afficher(); });
+  }
+
+  // ----- Réglage de l'adresse -----
+
+  function enregistrerAdresse() {
+    var url = $('r-adresse').value.trim();
+    var err = $('r-erreur');
+    if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(url)) {
+      err.textContent = "L'adresse doit commencer par https://script.google.com/ et finir par /exec.";
+      return;
+    }
+    err.textContent = 'Vérification…';
+    fetch(url, { redirect: 'follow' })
+      .then(function (r) { return r.json(); })
+      .then(function (rep) {
+        if (!rep || rep.app !== 'pointage') throw new Error();
+        adresse = url;
+        ecrire(CLE_URL, url);
+        ecran('app');
+        afficher();
+        envoyer();
+      })
+      .catch(function () {
+        err.textContent = "Ce script ne répond pas. Vérifie l'adresse et que le déploiement est accessible à « Tout le monde ».";
+      });
+  }
+
+  // ----- Démarrage -----
+
+  $('b-pointage').addEventListener('click', function () { appui('pointage'); });
+  $('b-dejeuner').addEventListener('click', function () { appui('dejeuner'); });
+  $('f-ok').addEventListener('click', fermerFenetre);
+  $('f-annuler').addEventListener('click', annulerDernier);
+  $('r-enregistrer').addEventListener('click', enregistrerAdresse);
+  $('r-adresse').addEventListener('keydown', function (e) { if (e.key === 'Enter') enregistrerAdresse(); });
+
+  // Appui long (1 s) sur la date : changer l'adresse du script.
+  var minuteur = null;
+  $('date').addEventListener('pointerdown', function () { minuteur = setTimeout(function () { ecran('reglage'); }, 1000); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (n) {
+    $('date').addEventListener(n, function () { clearTimeout(minuteur); });
+  });
+
+  window.addEventListener('online', envoyer);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') { afficher(); envoyer(); }
+  });
+  setInterval(function () { afficher(); envoyer(); }, 30000); // passage de minuit + réessais
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+
+  ecran(adresse ? 'app' : 'reglage');
+  afficher();
+  envoyer();
+})();
+
+</script>
+</body>
+</html>
