@@ -298,19 +298,28 @@ function frLongDate(key) {
 var LIBELLES = {
   prise: 'Prise de poste enregistrée',
   fin: 'Fin de poste enregistrée',
-  pause_debut: 'Début de pause enregistré',
+  pause_debut: 'Pause déjeuner enregistrée',
   pause_fin: 'Fin de pause enregistrée'
 };
 
 /** Prochain pointage pour ce bouton aujourd'hui, ou null si le cycle est terminé. */
 function nextAction(day, button) {
   if (button === 'pointage') return !day.prise ? 'prise' : !day.fin ? 'fin' : null;
-  return !day.pause_debut ? 'pause_debut' : !day.pause_fin ? 'pause_fin' : null;
+  return !day.pause_debut ? 'pause_debut' : null;  // un seul appui : la fin est calculée
 }
 
-/** Crée l'événement envoyé au script. `pos` = {lat, lng, acc} facultatif. */
-function makePunch(type, date, id, pos) {
+var DUREES_PAUSE = [30, 35, 40, 45, 50];
+
+/** Durée de pause tirée au hasard parmi DUREES_PAUSE. `alea` = Math.random par défaut. */
+function tirerDuree(alea) {
+  var x = (alea || Math.random)();
+  return DUREES_PAUSE[Math.min(DUREES_PAUSE.length - 1, Math.floor(x * DUREES_PAUSE.length))];
+}
+
+/** Crée l'événement envoyé au script. `pos` = {lat, lng, acc} facultatif ; `duree` = minutes de pause. */
+function makePunch(type, date, id, pos, duree) {
   var ev = { id: id, type: type, ts: date.toISOString() };
+  if (duree) ev.duree = duree;
   if (pos && typeof pos.lat === 'number' && typeof pos.lng === 'number') {
     ev.lat = pos.lat; ev.lng = pos.lng; ev.acc = pos.acc;
   }
@@ -331,6 +340,9 @@ function recordPunch(state, ev) {
   var key = dayKey(new Date(ev.ts));
   s.days[key] = s.days[key] || {};
   s.days[key][ev.type] = { id: ev.id, ts: ev.ts, min: _arrondiDe(ev.ts) };
+  if (ev.type === 'pause_debut' && ev.duree) {
+    s.days[key].pause_fin = { id: ev.id, ts: ev.ts, min: _arrondiDe(ev.ts) + ev.duree };
+  }
   s.queue.push(ev);
   return s;
 }
@@ -365,9 +377,11 @@ function statusLine(day, button) {
 function confirmText(ev) {
   var p = parisParts(new Date(ev.ts));
   var key = dayKey(new Date(ev.ts));
+  var debut = roundUp5(p.h, p.mi);
+  var heures = ev.duree ? fmtHM(debut) + ' – ' + fmtHM(debut + ev.duree) + ' · pause de ' + ev.duree + ' min' : fmtHM(debut);
   return {
     title: LIBELLES[ev.type],
-    detail: fmtHM(roundUp5(p.h, p.mi)) + ' · pointé à ' + fmtHM(p.h * 60 + p.mi) + ' · ' +
+    detail: heures + ' · pointé à ' + fmtHM(p.h * 60 + p.mi) + ' · ' +
       weekdayFr(key).toLowerCase() + ' ' + frDate(key)
   };
 }
@@ -412,7 +426,9 @@ function confirmText(ev) {
     $('e-pointage').textContent = statusLine(jour, 'pointage');
     $('e-dejeuner').textContent = statusLine(jour, 'dejeuner');
     basculer($('b-pointage'), jour.prise && !jour.fin);
-    basculer($('b-dejeuner'), jour.pause_debut && !jour.pause_fin);
+    var maintenant = parisParts(new Date());
+    var minutes = maintenant.h * 60 + maintenant.mi;
+    basculer($('b-dejeuner'), jour.pause_debut && (!jour.pause_fin || minutes < jour.pause_fin.min));
 
     var attente = etat.queue.length;
     $('sync').textContent = attente === 0 ? '● Tout est envoyé'
@@ -465,7 +481,7 @@ function confirmText(ev) {
     if (occupe) return;
     var action = nextAction(aujourdHui(), bouton);
     if (!action) {
-      ouvrirFenetre(bouton === 'pointage' ? 'Journée déjà terminée' : 'Pause déjà terminée',
+      ouvrirFenetre(bouton === 'pointage' ? 'Journée déjà terminée' : 'Pause déjà enregistrée',
         'Rien n\'a été enregistré. Corrige dans le Sheet si besoin.', '', false);
       return;
     }
@@ -479,19 +495,18 @@ function confirmText(ev) {
     position().then(function (pos) {
       occupe = false;
       b.removeAttribute('aria-busy');
-      enregistrer(action, moment, pos, pos ? 'Position enregistrée' : 'Position indisponible');
+      enregistrer(action, moment, pos, pos ? 'Position enregistrée' : 'Position indisponible', tirerDuree());
     });
   }
 
-  function enregistrer(action, moment, pos, extra) {
-    var ev = makePunch(action, moment, nouvelId(), pos);
+  function enregistrer(action, moment, pos, extra, duree) {
+    var ev = makePunch(action, moment, nouvelId(), pos, duree);
     etat = recordPunch(etat, ev);
     sauver();
     afficher();
     dernierPointage = ev;
     var t = confirmText(ev);
-    var coupe = t.detail.lastIndexOf(' · ');
-    ouvrirFenetre(t.title, t.detail.slice(0, coupe) + '\n' + t.detail.slice(coupe + 3), extra, true);
+    ouvrirFenetre(t.title, t.detail.replace(' · pointé à ', '\npointé à '), extra, true);
     envoyer();
   }
 

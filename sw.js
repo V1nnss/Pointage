@@ -1,5 +1,5 @@
 // Permet à l'appli de s'ouvrir sans réseau, et de se mettre à jour toute seule.
-var CACHE = 'pointage-202611302002';
+var CACHE = 'pointage-202612012048';
 var FICHIERS = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 
 self.addEventListener('install', function (e) {
